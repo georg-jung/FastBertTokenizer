@@ -1,6 +1,8 @@
 // Copyright (c) Georg Jung. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Text;
+using System.Text.Json.Nodes;
 using Shouldly;
 
 namespace FastBertTokenizer.Tests;
@@ -9,7 +11,8 @@ namespace FastBertTokenizer.Tests;
 /// A word piece can never be longer than the longest entry of the vocabulary, so the greedy longest-prefix
 /// match starts there instead of at the full word. These tests pin down that this does not change what is
 /// emitted - especially for candidates that are exactly as long as the longest entry - and that the work
-/// spent on a single word stays bounded by its length.
+/// spent on a single word stays bounded by its length. Words longer than max_input_chars_per_word are
+/// unknown as a whole, as with Hugging Face.
 /// </summary>
 public class LongWords
 {
@@ -60,15 +63,51 @@ public class LongWords
         tokenizer.Encode("aab", 512).InputIds.ToArray().ShouldBe(new[] { Cls, Unk, Sep });
     }
 
+    [Theory]
+
+    // 100 and 101 chars, each a surrogate pair: the limit counts chars, not UTF-16 code units.
+    [InlineData(100, false)]
+    [InlineData(101, true)]
+    public void WordLongerThanMaxInputCharsPerWordIsUnknown(int length, bool unknown)
+    {
+        // Token ids are line numbers, as above.
+        var tokenizer = CreateTokenizer("[UNK]\n[CLS]\n[SEP]\n[PAD]\n\U0001D51E\n##\U0001D51E\n");
+        var word = string.Concat(Enumerable.Repeat("\U0001D51E", length));
+        var expected = unknown
+            ? new[] { Cls, Unk, Sep }
+            : new[] { Cls, 4L }.Concat(Enumerable.Repeat(5L, length - 1)).Append(Sep).ToArray();
+        tokenizer.Encode(word, 512).InputIds.ToArray().ShouldBe(expected);
+    }
+
+    [Fact]
+    public void MaxInputCharsPerWordIsReadFromTokenizerJson()
+    {
+        // bert-base-uncased: [UNK] = 100, [CLS] = 101, [SEP] = 102, hello = 7592, worlds = 8484.
+        var defaultLimit = LoadBertBaseUncased(maxInputCharsPerWord: null);
+        defaultLimit.Encode("hello worlds", 512).InputIds.ToArray().ShouldBe(new[] { 101L, 7592, 8484, 102 });
+
+        var limitOf5 = LoadBertBaseUncased(maxInputCharsPerWord: 5);
+        limitOf5.Encode("hello worlds", 512).InputIds.ToArray().ShouldBe(new[] { 101L, 7592, 100, 102 });
+    }
+
+    [Fact]
+    public void PathologicallyLongWordIsUnknownWithTheDefaultLimit()
+    {
+        var tokenizer = new BertTokenizer();
+        using var vocabTxt = File.OpenText("data/bert-base-uncased/vocab.txt");
+        tokenizer.LoadVocabulary(vocabTxt, convertInputToLowercase: true);
+
+        tokenizer.Encode(new string('a', 100_000), 512).InputIds.ToArray().ShouldBe(new[] { 101L, 100, 102 });
+    }
+
     [Fact]
     public void PathologicallyLongWordIsTokenizedInBoundedTime()
     {
         // A real vocabulary on purpose: what a failed lookup costs depends on the dictionary
         // implementation, and for just a handful of entries some of them compare candidates by
-        // length instead of hashing them.
-        var tokenizer = new BertTokenizer();
-        using var vocabTxt = File.OpenText("data/bert-base-uncased/vocab.txt");
-        tokenizer.LoadVocabulary(vocabTxt, convertInputToLowercase: true);
+        // length instead of hashing them. The limit is raised above the word's length, otherwise
+        // the word would be unknown before any piece is looked up.
+        var tokenizer = LoadBertBaseUncased(maxInputCharsPerWord: int.MaxValue);
         var clsSep = tokenizer.Encode(string.Empty, 512).InputIds.ToArray();
 
         // Every failed lookup hashes the whole candidate, so without starting at the length of the
@@ -83,6 +122,20 @@ public class LongWords
         inputIds.Length.ShouldBe(512);
         inputIds[0].ShouldBe(clsSep[0]);
         inputIds[511].ShouldBe(clsSep[1]);
+    }
+
+    private static BertTokenizer LoadBertBaseUncased(int? maxInputCharsPerWord)
+    {
+        var json = JsonNode.Parse(File.ReadAllText("data/bert-base-uncased/tokenizer.json"))!;
+        if (maxInputCharsPerWord is int max)
+        {
+            json["model"]!["max_input_chars_per_word"] = max;
+        }
+
+        var tokenizer = new BertTokenizer();
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json.ToJsonString()));
+        tokenizer.LoadTokenizerJson(stream);
+        return tokenizer;
     }
 
     private static BertTokenizer CreateTokenizer(string vocabTxt)
