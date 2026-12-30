@@ -21,6 +21,8 @@ namespace FastBertTokenizer;
 [System.Diagnostics.CodeAnalysis.SuppressMessage("StyleCop.CSharp.OrderingRules", "SA1204:Static elements should appear before instance elements", Justification = "Have private overload close to public one.")]
 public partial class BertTokenizer
 {
+    private const int DefaultMaxInputCharsPerWord = 100;
+
 #if NET9_0_OR_GREATER
     private FrozenDictionary<string, long>? _prefixes;
     private FrozenDictionary<string, long>? _suffixes;
@@ -45,6 +47,7 @@ public partial class BertTokenizer
     private PreTokenizer _preTokenizer = default!;
     private string _decoderPrefix = default!;
     private bool _cleanupTokenizationSpaces = true;
+    private int _maxInputCharsPerWord = DefaultMaxInputCharsPerWord;
 
     // These will just be used if the consumer calls an API that _returns_ ReadOnlyMemory.
     // They will be reused for subsequent calls to avoid allocations.
@@ -551,6 +554,14 @@ public partial class BertTokenizer
             return 1;
         }
 
+        // Like BERT and Hugging Face, a word of more than max_input_chars_per_word chars is unknown as a whole.
+        // OnUnknown still retries it without control chars, normalized and without diacritics, so as in
+        // Hugging Face the length that counts is the one after these steps.
+        if (word.Length > _maxInputCharsPerWord && CountChars(word) > _maxInputCharsPerWord)
+        {
+            return OnUnknown(word, tokenIdSink, ref offset);
+        }
+
         // No null checks for _prefixes and _suffixes because this is a private method.
 
         // Candidates longer than the longest entry in the vocabulary can never match, so start
@@ -609,6 +620,23 @@ public partial class BertTokenizer
         }
 
         return cnt;
+    }
+
+    /// <summary>
+    /// Counts chars as Hugging Face does, i.e. a surrogate pair counts as one char.
+    /// </summary>
+    private static int CountChars(ReadOnlySpan<char> word)
+    {
+        var count = word.Length;
+        for (var i = 1; i < word.Length; i++)
+        {
+            if (char.IsLowSurrogate(word[i]) && char.IsHighSurrogate(word[i - 1]))
+            {
+                count--;
+            }
+        }
+
+        return count;
     }
 
     /// <summary>

@@ -91,6 +91,9 @@ internal record TokenizerJson
         [JsonPropertyName("continuing_subword_prefix")]
         public required string ContinuingSubwordPrefix { get; init; }
 
+        [JsonPropertyName("max_input_chars_per_word")]
+        public int? MaxInputCharsPerWord { get; init; }
+
         public required Dictionary<string, int> Vocab { get; set; }
     }
 

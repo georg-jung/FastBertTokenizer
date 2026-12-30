@@ -175,6 +175,7 @@ public partial class BertTokenizer
         _decoderPrefix = tok.Decoder?.Prefix ?? "##";
         _cleanupTokenizationSpaces = tok.Decoder?.Cleanup ?? true;
         _normalization = normalization;
+        _maxInputCharsPerWord = tok.Model.MaxInputCharsPerWord ?? DefaultMaxInputCharsPerWord;
         _unk = (unkId ?? throw new InvalidOperationException($"Vocabulary does not contain unknown token {unkToken}."), unkToken);
         _cls = (clsId ?? throw new InvalidOperationException($"Vocabulary does not contain cls token {clsToken}."), clsToken);
         _sep = (sepId ?? throw new InvalidOperationException($"Vocabulary does not contain sep token {sepToken}."), sepToken);

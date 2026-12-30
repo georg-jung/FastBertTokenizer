@@ -211,8 +211,7 @@ namespace FastBertTokenizer.Tests
 
         // Word pieces are matched starting at the length of the longest vocabulary entry. "telecommunications"
         // is exactly that longest entry for bert-base-uncased, the other words are longer than it and thus
-        // have to be assembled from several pieces. Words of more than 100 chars are not covered here, see
-        // the max_input_chars_per_word divergence below.
+        // have to be assembled from several pieces.
         [InlineData("telecommunications and pneumonoultramicroscopicsilicovolcanoconiosis, antidisestablishmentarianism deforestation")]
         [InlineData("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")]
         [InlineData("abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij")]
@@ -221,7 +220,7 @@ namespace FastBertTokenizer.Tests
         [InlineData("a\u000Bb\u000Cc\u0085d", Skip = "Hugging Face removes vertical tab, form feed and next line (U+0085) as control chars and encodes 'abcd'; we split on them as whitespace.")]
         [InlineData("англия", Skip = "Hugging Face encodes this as one token with the issue-100 tokenizer; we match its normalized added token 'Англ' case-insensitively although that tokenizer is cased.")]
         [InlineData("a\u001Cbcd", Skip = "Hugging Face matches normalized added tokens after clean_text, so the added-token-order tokenizer yields 'abcd'; we match added tokens on the raw input and yield 'a' [UNK].")]
-        [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Skip = "Words longer than max_input_chars_per_word (100 chars) should become a single [UNK] like in Hugging Face; we encode them piece by piece.")]
+        [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
         public void CompareSomeCraftedExampleStrings(string value)
         {
             CompareImpl(null, value);
